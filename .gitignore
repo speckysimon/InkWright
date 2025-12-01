@@ -1,0 +1,22 @@
+node_modules
+.pnpm-store
+.next
+.turbo
+out
+coverage
+.env
+.env.*
+!.env.example
+apps/*/node_modules
+apps/*/.next
+dist
+.DS_Store
+.idea
+.vscode
+# Terraform
+**/.terraform/
+**/.terraform.lock.hcl
+**/terraform.tfstate
+**/terraform.tfstate.*
+**/terraform.tfvars
+!.terraform-version

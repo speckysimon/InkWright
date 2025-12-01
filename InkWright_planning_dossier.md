@@ -63,12 +63,9 @@ Sidebar collapses for mobile; admin area accessible through separate nav section
 ### 7.1 High-Level Stack
 - **Frontend:** Next.js (App Router) + TypeScript + Tailwind/Chakra hybrid for rapid theming, Zustand/Recoil for lightweight state (references, theme, offline cache). SSR for dashboard metrics, static for marketing pages.
 - **Backend:** NestJS (Node + TypeScript) for modular services (Auth, References, Chapters, AI Orchestrator, Feedback, Metrics, Timeline). REST + WebSocket (for AI tool stream + timeline updates). Consider tRPC for tight coupling if using monorepo.
-- **Persistence:** Two PostgreSQL clusters managed via Prisma:
-  - *Admin DB* (providers, API keys, audit logs, global settings, cost metrics).
-  - *Workspace DB* (users, projects, references, chapters, timelines, tool runs, feedback).
-  Redis for caching parsed references, session tokens, timeline snapshots for offline sync.
+- **Persistence:** SQLite (via Prisma/better-sqlite3) stored locally on the host for both admin + workspace data, with nightly snapshot/backups; Redis becomes optional (can be added later if caching pressure appears).
 - **File & AI Processing:** Object storage (S3-compatible) for uploads; document parsing worker (BullMQ) feeding text extraction pipeline; AI orchestration service enforces priority order Anthropic → Gemini → OpenAI with fallbacks.
-- **Deployment:** Monorepo via Turborepo; Vercel/Netlify for frontend, Fly.io/Render/AWS ECS for backend + workers; infra-as-code (Terraform) to provision dual DBs.
+- **Deployment:** Monorepo via Turborepo; Docker Compose bundle deployed to a DigitalOcean Droplet (or Fly/Render) via git pull + compose up. Optional CDN (Cloudflare) can front the web app later.
 - **Observability:** OpenTelemetry traces, structured logging, metrics exported to Prometheus/Grafana.
 
 ### 7.2 Service Breakdown
@@ -226,9 +223,44 @@ flowchart LR
 ## 14. Implementation TODO List
 | Category | Tasks |
 | --- | --- |
-| **Foundation** | 1. Scaffold monorepo (Next.js + NestJS + shared packages).<br>2. Provision dual PostgreSQL clusters + Redis + object storage buckets via Terraform.<br>3. Implement auth service with email verification, roles, and project quota enforcement (≤3 active). |
+| **Foundation** | 1. Scaffold monorepo (Next.js + NestJS + shared packages).<br>2. Stand up Docker Compose deployment (web + api) running against SQLite + local storage; document DigitalOcean Droplet setup.<br>3. Implement auth service with email verification, roles, and project quota enforcement (≤3 active). |
 | **Writer Experience** | 4. Build app shell with theme switcher + onboarding modal emphasising reference benefits.<br>5. Implement Chapters list + Chapter Editor with file upload + parsing status states.<br>6. Integrate Proofing & Canon tool runners with required output contract.<br>7. Develop unified Timeline Builder (canvas, sidebar upload, WebSocket sync, offline cache). |
 | **References & Parsing** | 8. Create upload modules per reference type, backed by parsing queue + status UI.<br>9. Expose Project Reference Layer API for tooling and editor hints. |
 | **Admin Console** | 10. Build AI Providers module (CRUD keys for Anthropic/Gemini/OpenAI, model availability toggles, fallback order UI).<br>11. Implement usage ledger + metrics dashboard sourced from Admin DB + Workspace analytics.<br>12. Add admin-managed user list, role changes, and feedback triage board. |
-| **Infrastructure & Observability** | 13. Configure BullMQ workers (parsing, timeline ingestion, usage logging).<br>14. Set up OpenTelemetry tracing/log forwarding and alerting hooks.<br>15. Add backup/restore scripts for both databases and enforce key rotation policies. |
+| **Infrastructure & Observability** | 13. Configure BullMQ workers (parsing, timeline ingestion, usage logging).<br>14. Set up lightweight logging/metrics (Docker health checks + UptimeRobot) and optional OpenTelemetry exporters.<br>15. Add SQLite backup script (tar/gzip + DigitalOcean Spaces upload) and guide for droplet snapshots. |
 | **Polish & Mobile** | 16. Deliver mobile-lite navigation with read-only chapters/references/timeline views.<br>17. Add feedback modal with screenshot upload + admin dashboard table.<br>18. Conduct accessibility + performance audits before beta. |
+
+## 15. Foundation Sprint Delivery Plan
+**Goal:** Stand up core project scaffolding, infrastructure primitives, and baseline authentication so future feature teams can build safely and consistently.@InkWright_planning_dossier.md#60-118 @InkWright_planning_dossier.md#221-229
+
+### 15.1 Scope & Deliverables
+1. **Monorepo + Tooling**
+   - Turborepo workspace with `apps/web` (Next.js) and `apps/api` (NestJS) plus `packages/ui`, `packages/config`, `packages/design-tokens`.
+   - Shared ESLint/Prettier configs, TypeScript project references, Husky pre-commit hook for lint/test stubs.
+   - CI bootstrap (GitHub Actions) running lint + type-check on PRs.
+2. **Infrastructure Baseline**
+  - Docker Compose stack (web + api) targeting a DigitalOcean Droplet; SQLite databases persisted on attached volume, optional Spaces bucket for uploads.
+  - Environment management using `.env.example` synced via 1Password or Doppler; deploy script runs `git pull`, `pnpm install`, and `docker compose up -d` on the droplet.
+3. **Authentication Slice**
+   - NestJS Auth service with email/password signup, verification tokens, login, refresh tokens, role seeds (writer, editor, admin), and 3-project quota enforcement hooks.@InkWright_planning_dossier.md#73-107
+   - Next.js app wiring for sign-up/sign-in UI (basic forms), protected layout wrapper, and theme preference bootstrap.
+
+### 15.2 Workstreams & Tasks
+| Workstream | Tasks | Definition of Done |
+| --- | --- | --- |
+| Monorepo & Tooling | 1. Initialise Turborepo, add apps/packages, configure TypeScript path aliases.<br>2. Add shared ESLint/Prettier + Husky hook.<br>3. Configure GitHub Actions workflow for lint/type check per push/PR. | Repo builds locally with one command; CI green on empty app scaffolds. |
+| Infra Provisioning | 4. Create Dockerfiles + docker-compose stack (web, api, worker) using SQLite volumes.<br>5. Write deployment script (`scripts/deploy-droplet.sh`) that SSHes, pulls latest main, runs migrations, and restarts containers.<br>6. Document DO Droplet creation, firewall rules, and `.env` management (1Password/Doppler). | Droplet bootstrap guide verified; `docker compose up -d` runs stack end-to-end. |
+| Auth Service | 7. Create NestJS modules (Auth, Users, Projects) with Prisma schema targeting Workspace DB tables (`users`, `projects`, `sessions`).@InkWright_planning_dossier.md#87-106<br>8. Implement email verification + password hashing + JWT/refresh tokens.<br>9. Build project quota middleware (≤3 active) and initial admin seeding script.<br>10. Expose REST endpoints + typed client consumed by Next.js auth pages. | Manual signup/login works locally; seeds create default admin; tests cover happy path + quota guard. |
+| Frontend Shell | 11. Scaffold Next.js App Router with protected routes, theme provider (token based), and placeholder dashboard.<br>12. Implement auth pages (login, signup, verify email) wired to API.<br>13. Persist theme preference + onboarding flag in user profile. | User can sign up, verify, log in, toggle light/dark, and land on dashboard stub. |
+
+### 15.3 Dependencies & Open Risks
+- Need SMTP provider (e.g., Resend, Postmark) for verification emails; for local dev use ethereal/test transport.
+- Terraform access requires cloud credentials—coordinate with ops for sandbox account.
+- Decide early on secrets manager to avoid hardcoding provider keys required later.
+
+### 15.4 Acceptance Criteria
+1. `pnpm dev` (or equivalent) launches both web and API locally with hot reload.
+2. `pnpm test` covers auth services (unit/integration) and runs in CI automatically.
+3. Creating a fourth project returns proper validation error per quota requirement.
+4. Theme preference toggles persist via API and hydrate on reload.
+5. All infrastructure resources documented with costs + teardown instructions.

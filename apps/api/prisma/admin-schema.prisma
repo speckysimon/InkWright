@@ -1,0 +1,162 @@
+// Admin Database Schema - Separate from workspace DB
+// This manages API keys, subscription plans, usage tracking, and admin users
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma-admin"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("ADMIN_DATABASE_URL")
+}
+
+// Admin users (separate authentication from regular users)
+model AdminUser {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String
+  name          String
+  role          String   @default("admin") // admin, super_admin
+  lastLogin     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  auditLogs     AuditLog[]
+}
+
+// Subscription plan definitions
+model SubscriptionPlan {
+  id              String   @id @default(uuid())
+  name            String   @unique // free, silver, gold, platinum
+  displayName     String   // "Free Plan", "Silver Plan", etc
+  monthlyTokens   Int      // Monthly token limit
+  maxProjects     Int      // Max active projects
+  maxReferences   Int      // Max reference documents
+  price           Float    // Monthly price in USD
+  features        String   // JSON: ["feature1", "feature2"]
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// AI Provider configuration with encrypted keys
+model AIProvider {
+  id              String   @id @default(uuid())
+  name            String   @unique // anthropic, openai, gemini
+  displayName     String   // "Anthropic Claude", "OpenAI GPT", "Google Gemini"
+  apiKeyEncrypted String   // AES-256 encrypted API key
+  isActive        Boolean  @default(true)
+  priority        Int      @default(0) // 0 = highest priority for fallback
+  maxTokens       Int      @default(4000)
+  temperature     Float    @default(0.7)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  models          AIModel[]
+  usageLogs       UsageLog[]
+}
+
+// Available AI models per provider
+model AIModel {
+  id              String   @id @default(uuid())
+  providerId      String
+  name            String   // claude-sonnet-4-20250514, gpt-4-turbo, gemini-pro
+  displayName     String   // "Claude Sonnet 4", "GPT-4 Turbo"
+  isActive        Boolean  @default(true)
+  costPer1kTokens Float    // Cost in USD per 1000 tokens
+  maxContextTokens Int     @default(200000)
+  supportsStreaming Boolean @default(true)
+  createdAt       DateTime @default(now())
+  
+  provider        AIProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  
+  @@unique([providerId, name])
+  @@index([providerId, isActive])
+}
+
+// Usage tracking for cost calculation and limits
+model UsageLog {
+  id          String   @id @default(uuid())
+  userId      String   // Reference to workspace DB user ID
+  providerId  String
+  projectId   String?
+  tool        String   // PROOFING, CANON, HISTORY, etc
+  model       String   // Model name used
+  tokensUsed  Int
+  cost        Float    // Calculated cost in USD
+  success     Boolean  @default(true)
+  errorMessage String?
+  responseTime Int?    // Response time in milliseconds
+  timestamp   DateTime @default(now())
+  
+  provider    AIProvider @relation(fields: [providerId], references: [id])
+  
+  @@index([userId, timestamp])
+  @@index([providerId, timestamp])
+  @@index([timestamp])
+}
+
+// Audit log for admin actions
+model AuditLog {
+  id          String   @id @default(uuid())
+  adminId     String
+  action      String   // api_key_updated, user_plan_changed, provider_toggled, model_activated, etc
+  targetType  String?  // user, provider, model, plan
+  targetId    String?  // ID of affected entity
+  details     String?  // JSON: {old_value, new_value, reason}
+  ipAddress   String?
+  userAgent   String?
+  timestamp   DateTime @default(now())
+  
+  admin       AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  
+  @@index([adminId, timestamp])
+  @@index([action, timestamp])
+}
+
+// Daily aggregated metrics for dashboard
+model DailyMetrics {
+  id              String   @id @default(uuid())
+  date            DateTime @unique
+  totalUsers      Int      @default(0)
+  activeUsers     Int      @default(0) // Users who made at least 1 analysis
+  newUsers        Int      @default(0)
+  totalAnalyses   Int      @default(0)
+  totalTokens     Int      @default(0)
+  totalCost       Float    @default(0)
+  avgResponseTime Float?   // Average in milliseconds
+  errorRate       Float?   // Percentage
+  
+  // Breakdown by plan
+  freeUsers       Int      @default(0)
+  silverUsers     Int      @default(0)
+  goldUsers       Int      @default(0)
+  platinumUsers   Int      @default(0)
+  
+  // Breakdown by tool
+  proofingCount   Int      @default(0)
+  canonCount      Int      @default(0)
+  historyCount    Int      @default(0)
+  characterCount  Int      @default(0)
+  locationCount   Int      @default(0)
+  timelineCount   Int      @default(0)
+  
+  createdAt       DateTime @default(now())
+  
+  @@index([date])
+}
+
+// User subscription history (for tracking plan changes)
+model SubscriptionHistory {
+  id          String   @id @default(uuid())
+  userId      String   // Reference to workspace DB user ID
+  planName    String   // free, silver, gold, platinum
+  startDate   DateTime
+  endDate     DateTime?
+  status      String   @default("active") // active, cancelled, expired
+  reason      String?  // upgrade, downgrade, cancellation, etc
+  createdAt   DateTime @default(now())
+  
+  @@index([userId, startDate])
+}

@@ -1,0 +1,551 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User accounts with subscription
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String
+  name          String?
+  role          String    @default("writer") // writer, editor, admin
+  emailVerified Boolean   @default(false)
+  verifyToken   String?
+  subscriptionPlan String @default("free") // free, silver, gold, platinum
+  tokensUsed    Int       @default(0) // Monthly usage counter
+  tokensLimit   Int       @default(10000) // Monthly limit based on plan
+  resetDate     DateTime  @default(now()) // When to reset tokensUsed
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  projects      Project[]
+  series        Series[]
+  sessions      Session[]
+  settings      UserSettings?
+  analyses      AIAnalysis[]
+  coverArt      CoverArt[]
+  epubExports   EpubExport[]
+  characters    Character[]
+  locations     Location[]
+  timelines     SavedTimeline[]
+  sceneVisualizations SceneVisualization[]
+  keyObjects    KeyObject[]
+  plagiarismChecks PlagiarismCheck[]
+  quickDrafts   QuickDraft[]
+  ideas         Idea[]
+}
+
+// Series/Collections (for trilogies, series with shared references)
+model Series {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects    Project[]
+  references  Reference[] // Shared references across all books in series
+  characters  Character[] // Shared characters
+  locations   Location[]  // Shared locations
+  keyObjects  KeyObject[] // Shared key objects/items
+  ideas       Idea[]      // Series-wide ideas
+  
+  @@index([userId])
+}
+
+// Projects (books) - can belong to a Series
+model Project {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  status      String   @default("active") // active, archived
+  seriesId    String?  // Optional: link to series
+  bookNumber  Int?     // Book 1, 2, 3 in series
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  series      Series?  @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  
+  chapters    Chapter[]
+  references  Reference[]  // Project-specific references
+  timelineEvents TimelineEvent[]
+  coverArt    CoverArt[]
+  epubExports EpubExport[]
+  characters  Character[]  // Project-specific characters
+  locations   Location[]   // Project-specific locations
+  timeline    SavedTimeline?
+  sceneVisualizations SceneVisualization[]
+  keyObjects  KeyObject[]  // Project-specific key objects
+  plagiarismChecks PlagiarismCheck[]
+  quickDrafts QuickDraft[]
+  ideas       Idea[]       // Project-specific ideas
+  
+  @@index([userId, status])
+  @@index([seriesId])
+}
+
+// Auth sessions
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  refreshToken String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+}
+
+// User preferences and settings
+model UserSettings {
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  preferredLanguage String   @default("en-GB") // en-GB, en-US, en-AU
+  responseStyle     String   @default("detailed") // detailed, concise, technical, creative
+  preferredProvider String?  // anthropic, openai, gemini (if user has preference)
+  theme             String   @default("dark") // dark, light, auto
+  emailNotifications Boolean @default(true)
+  
+  // Cloud storage integration (optional, for future)
+  gdriveEnabled     Boolean  @default(false)
+  gdriveRefreshToken String? // Encrypted OAuth refresh token
+  gdriveFolderId    String?  // Root folder ID for InkWright files
+  
+  // Theme preferences (user-customizable)
+  currentTheme      String   @default("dark") // dark, light, sepia, midnight, forest, custom
+  customThemeColors String?  // JSON: {background, cardBackground, border, textPrimary, etc}
+  
+  // Reader mode preferences (mobile reading)
+  readerFontFamily  String   @default("serif") // serif, sans-serif, mono
+  readerFontSize    Int      @default(18) // 14-24
+  readerLineHeight  Float    @default(1.6) // 1.2-2.0
+  readerBackground  String   @default("#f4f6fb") // Background color
+  readerTextColor   String   @default("#090b10") // Text color
+  readerWidth       String   @default("readable") // readable, wide, narrow
+  
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Chapters with version tracking and status workflow
+model Chapter {
+  id          String   @id @default(uuid())
+  projectId   String
+  title       String
+  chapterNumber Int?   // Optional: Chapter 1, 2, 3, etc.
+  
+  // Current version content
+  content     String   // Full chapter text (current version)
+  wordCount   Int      @default(0)
+  
+  // Status workflow: draft → edited → polished → published
+  status      String   @default("draft") // draft, edited, polished, published
+  
+  // AI scoring (required for published status)
+  highestScore Float?  // Best score achieved across all analyses
+  lastScore    Float?  // Most recent analysis score
+  
+  // Version tracking
+  currentVersion Int   @default(1)
+  
+  // Metadata
+  notes       String?  // Author notes for this chapter
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions    ChapterVersion[] // Version history
+  analyses    AIAnalysis[]
+  sceneVisualizations SceneVisualization[]
+  plagiarismChecks PlagiarismCheck[]
+  
+  @@index([projectId, updatedAt])
+  @@index([projectId, chapterNumber])
+  @@index([status])
+}
+
+// Chapter version history (tracks all changes)
+model ChapterVersion {
+  id          String   @id @default(uuid())
+  chapterId   String
+  versionNumber Int    // 1, 2, 3, etc.
+  content     String   // Full chapter text at this version
+  wordCount   Int
+  status      String   // Status when this version was saved
+  score       Float?   // AI score for this version (if analyzed)
+  changeNote  String?  // What changed in this version
+  createdAt   DateTime @default(now())
+  
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  
+  @@unique([chapterId, versionNumber])
+  @@index([chapterId, versionNumber])
+}
+
+// AI Analysis results with history
+model AIAnalysis {
+  id          String   @id @default(uuid())
+  chapterId   String
+  userId      String
+  tool        String   // PROOFING, CANON, HISTORY, CHARACTER_CREATOR, LOCATION_CREATOR, TIMELINE_GENERATOR, PLAGIARISM
+  score       Float?   // 0-10 score
+  output      String   // Full structured AI response
+  chatHistory String?  // JSON: [{role, content, timestamp}]
+  tokensUsed  Int
+  provider    String   // anthropic, openai, gemini
+  model       String   // claude-sonnet-4, gpt-4, etc
+  cost        Float    @default(0) // Cost in USD
+  createdAt   DateTime @default(now())
+  
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+  @@index([chapterId])
+  @@index([tool])
+}
+
+// Plagiarism check results
+model PlagiarismCheck {
+  id          String   @id @default(uuid())
+  chapterId   String
+  userId      String
+  projectId   String
+  
+  // Check details
+  textChecked String   // Text that was checked
+  wordCount   Int
+  
+  // Results
+  overallScore Float    // 0-100 (100 = completely original)
+  matchesFound Int      @default(0)
+  highestMatch Float?   // Highest similarity percentage found
+  
+  // Detailed results
+  matches     String?  // JSON: [{source, similarity, excerpt, url}]
+  
+  // Service used
+  service     String   // copyleaks, turnitin, ai_detection, or internal
+  cost        Float    @default(0)
+  
+  // Status
+  status      String   @default("pending") // pending, completed, failed
+  errorMessage String?
+  
+  createdAt   DateTime @default(now())
+  
+  chapter     Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+  @@index([chapterId])
+  @@index([projectId])
+  @@index([status])
+}
+
+// Reference documents (can be project-specific or series-wide)
+model Reference {
+  id          String   @id @default(uuid())
+  projectId   String?  // Optional: project-specific reference
+  seriesId    String?  // Optional: series-wide reference (shared across books)
+  category    String   // character_outline, location_outline, timeline, story_canon, style_guide, historical, other
+  fileName    String
+  fileUrl     String   // Path to stored file
+  parsedText  String   // Extracted text content
+  fileSize    Int
+  uploadedAt  DateTime @default(now())
+  
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  series      Series?  @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  
+  @@index([projectId, category])
+  @@index([seriesId, category])
+}
+
+// Timeline events for canvas
+model TimelineEvent {
+  id          String   @id @default(uuid())
+  projectId   String
+  type        String   // event, scene, character_arc, location_arc, plot_thread, faction
+  label       String
+  description String?
+  date        String?  // Flexible: "1533", "Chapter 3", "Day 5"
+  positionX   Float    @default(0)
+  positionY   Float    @default(0)
+  color       String?
+  metadata    String?  // JSON: {icon, tags, etc}
+  createdAt   DateTime @default(now())
+  
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  connectionsFrom TimelineConnection[] @relation("ConnectionFrom")
+  connectionsTo   TimelineConnection[] @relation("ConnectionTo")
+  
+  @@index([projectId])
+}
+
+// Connections between timeline events
+model TimelineConnection {
+  id        String   @id @default(uuid())
+  fromId    String
+  toId      String
+  type      String   @default("arrow") // arrow, dashed, dotted
+  
+  from      TimelineEvent @relation("ConnectionFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to        TimelineEvent @relation("ConnectionTo", fields: [toId], references: [id], onDelete: Cascade)
+  
+  @@unique([fromId, toId])
+}
+
+// Quick drafts (mobile-friendly quick capture)
+model QuickDraft {
+  id          String   @id @default(uuid())
+  projectId   String?  // Optional: can be unassigned
+  userId      String
+  title       String
+  content     String   // Quick draft text
+  wordCount   Int      @default(0)
+  tags        String?  // JSON: ["chapter-3", "battle-scene", etc]
+  isPushed    Boolean  @default(false) // Has it been pushed to editor?
+  pushedToChapterId String? // Which chapter it was pushed to
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+  @@index([projectId])
+  @@index([isPushed])
+}
+
+// Ideas (mobile-friendly idea capture)
+model Idea {
+  id          String   @id @default(uuid())
+  projectId   String?  // Optional: can be unassigned
+  seriesId    String?  // Optional: series-wide idea
+  userId      String
+  title       String
+  description String   // Idea details
+  type        String   // plot, character, location, scene, dialogue, worldbuilding, other
+  priority    String   @default("medium") // low, medium, high, urgent
+  status      String   @default("new") // new, in_progress, used, archived
+  tags        String?  // JSON: ["magic-system", "villain", etc]
+  relatedTo   String?  // JSON: {type: "character", id: "uuid"} - link to character/location/etc
+  usedInChapterId String? // Which chapter used this idea
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  series      Series?  @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+  @@index([projectId])
+  @@index([seriesId])
+  @@index([status])
+  @@index([type])
+}
+
+// AI-generated cover art
+model CoverArt {
+  id          String   @id @default(uuid())
+  projectId   String
+  userId      String
+  prompt      String   // User's description for cover
+  imageUrl    String   // Path to generated image
+  provider    String   // midjourney, dalle, stable-diffusion
+  style       String?  // fantasy, thriller, romance, etc
+  dimensions  String   @default("1600x2560") // Standard ebook cover size
+  tokensUsed  Int?
+  cost        Float    @default(0)
+  isSelected  Boolean  @default(false) // Current cover for project
+  createdAt   DateTime @default(now())
+  
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([projectId, isSelected])
+  @@index([userId])
+}
+
+// EPUB export jobs
+model EpubExport {
+  id          String   @id @default(uuid())
+  projectId   String
+  userId      String
+  title       String
+  author      String
+  coverArtId  String?  // Optional cover art
+  chapterIds  String   // JSON array of chapter IDs in order
+  metadata    String?  // JSON: {isbn, publisher, language, etc}
+  status      String   @default("pending") // pending, processing, completed, failed
+  fileUrl     String?  // Path to generated EPUB file
+  fileSize    Int?
+  errorMessage String?
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+  
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+// Featured books for marketing page
+model FeaturedBook {
+  id          String   @id @default(uuid())
+  title       String
+  author      String
+  coverUrl    String   // Cover image URL
+  amazonUrl   String   // Direct Amazon link
+  description String
+  genre       String?
+  weekFeatured DateTime // Which week this book is featured
+  displayOrder Int     @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  
+  @@index([weekFeatured, displayOrder])
+  @@index([isActive])
+}
+
+// Saved character profiles (can be project-specific or series-wide)
+model Character {
+  id          String   @id @default(uuid())
+  projectId   String?  // Optional: project-specific character
+  seriesId    String?  // Optional: series-wide character (appears in multiple books)
+  userId      String
+  name        String
+  fullProfile String   // Complete AI-generated character profile
+  summary     String?  // Short summary for quick reference
+  
+  // Structured profile fields (based on template)
+  structuredData String? // JSON: {basicProfile, coreIdentity, keyTraits, skills, background, motivations, relationships, storyRole, toneNotes}
+  
+  // Visual elements
+  imagePrompt String?  // AI-generated image prompt for art generation
+  imageUrl    String?  // Optional: saved character art
+  
+  // Quick reference metadata
+  metadata    String?  // JSON: {age, gender, role, traits, appearance, etc}
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  series      Series?  @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([projectId])
+  @@index([seriesId])
+  @@index([userId])
+}
+
+// Saved location profiles (can be project-specific or series-wide)
+model Location {
+  id          String   @id @default(uuid())
+  projectId   String?  // Optional: project-specific location
+  seriesId    String?  // Optional: series-wide location (used across multiple books)
+  userId      String
+  name        String
+  fullProfile String   // Complete AI-generated location profile
+  summary     String?  // Short summary for quick reference
+  imagePrompt String?  // AI-generated image prompt for art generation
+  imageUrl    String?  // Optional: saved location art
+  metadata    String?  // JSON: {type, climate, significance, etc}
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  series      Series?  @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([projectId])
+  @@index([seriesId])
+  @@index([userId])
+}
+
+// Saved timeline data (for persistence across sessions)
+model SavedTimeline {
+  id          String   @id @default(uuid())
+  projectId   String   @unique // One timeline per project
+  userId      String
+  data        String   // JSON: complete timeline state (nodes, connections, metadata)
+  lastEdited  DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+}
+
+// Scene visualizations (AI-generated images from text)
+model SceneVisualization {
+  id          String   @id @default(uuid())
+  projectId   String
+  userId      String
+  chapterId   String?  // Optional: link to specific chapter
+  title       String
+  sceneText   String   // 250-500 words of scene description
+  style       String   // cinematic, painterly, sketch, photorealistic, fantasy_art, historical, etc
+  imagePrompt String   // AI-generated prompt
+  imageUrl    String   // Generated image URL
+  provider    String   // dalle, midjourney, stable-diffusion
+  tokensUsed  Int?
+  cost        Float    @default(0)
+  createdAt   DateTime @default(now())
+  
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter     Chapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  
+  @@index([projectId])
+  @@index([userId])
+  @@index([chapterId])
+}
+
+// Key objects/items to track for consistency (swords, rings, artifacts, etc)
+model KeyObject {
+  id          String   @id @default(uuid())
+  projectId   String?  // Optional: project-specific
+  seriesId    String?  // Optional: series-wide
+  userId      String
+  name        String
+  type        String   // weapon, artifact, clothing, jewelry, document, vehicle, etc
+  description String   // Full description
+  significance String? // Why it matters to the story
+  firstAppearance String? // Where it first appears
+  currentOwner String? // Character who has it
+  imagePrompt String?  // AI-generated image prompt
+  imageUrl    String?  // Optional: saved image
+  metadata    String?  // JSON: {material, color, size, magical_properties, etc}
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  series      Series?  @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([projectId])
+  @@index([seriesId])
+  @@index([userId])
+}
