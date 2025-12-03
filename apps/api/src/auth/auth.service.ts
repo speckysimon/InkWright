@@ -1,7 +1,8 @@
-import { Injectable, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, ConflictException, BadRequestException, NotFoundException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import * as bcrypt from 'bcrypt';
+import { ensureSharpEndDemoProject } from '../demo/sharpEndDemo';
 
 @Injectable()
 export class AuthService {
@@ -22,6 +23,8 @@ export class AuthService {
       data: { email, passwordHash, name, role: 'writer' },
     });
 
+    await ensureSharpEndDemoProject(this.prisma, user.id);
+
     const token = this.jwtService.sign({ sub: user.id, email: user.email, role: user.role });
 
     return {
@@ -40,6 +43,8 @@ export class AuthService {
     if (!valid) {
       throw new UnauthorizedException('Invalid credentials');
     }
+
+    await ensureSharpEndDemoProject(this.prisma, user.id);
 
     const token = this.jwtService.sign({ sub: user.id, email: user.email, role: user.role });
 
@@ -62,7 +67,7 @@ export class AuthService {
 
   async createProject(userId: string, title: string, description?: string) {
     const activeCount = await this.prisma.project.count({
-      where: { userId, status: 'active' },
+      where: { userId, status: 'active', demoProjectKey: null },
     });
 
     if (activeCount >= 3) {
@@ -71,6 +76,54 @@ export class AuthService {
 
     return this.prisma.project.create({
       data: { userId, title, description },
+    });
+  }
+
+  private async ensureProjectOwnership(userId: string, projectId: string) {
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, userId },
+    });
+
+    if (!project) {
+      throw new NotFoundException('Project not found');
+    }
+
+    return project;
+  }
+
+  async getProject(userId: string, projectId: string) {
+    return this.ensureProjectOwnership(userId, projectId);
+  }
+
+  async updateProject(
+    userId: string,
+    projectId: string,
+    data: { title?: string; description?: string | null }
+  ) {
+    await this.ensureProjectOwnership(userId, projectId);
+
+    const updateData: { title?: string; description?: string | null } = {};
+
+    if (data.title !== undefined) {
+      const trimmed = data.title.trim();
+      if (!trimmed) {
+        throw new BadRequestException('Project title cannot be empty.');
+      }
+      updateData.title = trimmed;
+    }
+
+    if (data.description !== undefined) {
+      const nextDescription = data.description?.trim?.() ?? '';
+      updateData.description = nextDescription.length ? nextDescription : null;
+    }
+
+    if (!Object.keys(updateData).length) {
+      throw new BadRequestException('No project fields were provided for update.');
+    }
+
+    return this.prisma.project.update({
+      where: { id: projectId },
+      data: updateData,
     });
   }
 }

@@ -1,64 +1,41 @@
 # InkWright Studio - TODO List & Next Steps
 
-## 🎯 Session Summary (Dec 1, 2025)
+## 🎯 Session Summary (Dec 3, 2025)
 
 ### ✅ Completed Today
 
-**Database & Backend:**
+**Demo Project Auto-Provisioning:**
+- ✅ `demoProjectKey` column added to Project schema
+- ✅ `ensureSharpEndDemoProject()` function in `apps/api/src/demo/sharpEndDemo.ts`
+- ✅ Auto-provisioning on signup AND login via `auth.service.ts`
+- ✅ Demo project includes: 4 chapters, 4 characters, 4 locations, 2 references
+- ✅ Verified working for existing user `liam@inkwright.com`
+
+**Previous Session (Dec 1, 2025):**
 - ✅ Complete Prisma schema with 31 models (22 workspace + 9 admin)
 - ✅ Migrations applied successfully
 - ✅ Settings API with theme persistence
 - ✅ PrismaModule for dependency injection
-- ✅ Enhanced seed data with "The Sharp End" project
-
-**Theme System:**
 - ✅ 5 preset themes (Dark, Light, Sepia, Midnight, Forest)
 - ✅ Custom theme editor with 9 colors
 - ✅ CSS variables for dynamic theming
 - ✅ Database integration for cross-device sync
-- ✅ Settings page with theme customization
-
-**UI Pages Created:**
-- ✅ Dashboard with clickable projects
-- ✅ Project workbench (mobile-first)
-- ✅ Quick Draft (mobile-optimized)
-- ✅ Ideas (with filters and priorities)
-- ✅ Reader Mode (with settings)
-- ✅ Editor (main writing interface)
-- ✅ Chapters (list with status)
-- ✅ References (categorized)
-- ✅ World Builder (tools hub)
-- ✅ Settings (theme customization)
-
-**Infrastructure:**
-- ✅ lucide-react installed
+- ✅ All UI pages created (Dashboard, Workbench, Quick Draft, Ideas, Reader, Editor, Chapters, References, World Builder, Settings)
 - ✅ Both servers running (API:4000, Web:3000)
-- ✅ No 404 errors on navigation
 
 ---
 
 ## 📋 TODO List
 
-### 🔥 Critical (Must Do Next)
+### ✅ Completed - Demo Project Provisioning
 
-#### 1. Run Enhanced Seed Data
-```bash
-cd apps/api
-# Backup current database
-cp prisma/dev.db prisma/dev.db.backup
+Every new user automatically receives "The Sharp End — Demo Project" on signup/login with:
+- **4 Chapters:** Prologue (polished), Ch1-Friction (edited), Ch2-Razor's Edge (edited), Ch3-Plastic & Dust (draft)
+- **4 Characters:** Liam Walker, Julian "Jules" Sterling, Gareth "Gaz", Sarah Jenkins
+- **4 Locations:** The Hallamshire Arms, Stanage Edge, The Shelter Stone, The Black Dog Quarry
+- **2 References:** Story outline, Style guide
 
-# Run enhanced seed
-npx ts-node prisma/seed-enhanced.ts
-```
-
-**Expected Result:**
-- "The Sharp End" project created
-- 4 chapters with realistic military thriller content
-- 3 characters (Miller, Davies, Harrison)
-- 2 locations (Camp Bastion, Sangin)
-- 2 quick drafts
-- 3 ideas
-- 1 AI analysis
+### 🔥 Critical (Next Up)
 
 #### 2. Connect Pages to API
 
@@ -79,11 +56,13 @@ npx ts-node prisma/seed-enhanced.ts
 - [ ] GET `/api/chapters/:id` - Get chapter details
 - [ ] PUT `/api/chapters/:id` - Update chapter
 - [ ] GET `/api/chapters/:id/versions` - Get versions
+ - [ ] Implement Chapters page layout for chapter organisation with chapter cards in a list on the left side
 
 **Editor:**
 - [ ] POST `/api/chapters` - Create new chapter
 - [ ] PUT `/api/chapters/:id` - Save chapter
 - [ ] POST `/api/chapters/:id/analyze` - Run AI analysis
+ - [ ] Convert Editor page to split-screen layout with text editor on the left and analysis pane on the right
 
 #### 3. Test Theme System
 - [ ] Login and verify theme loads from database
@@ -135,6 +114,13 @@ npx ts-node prisma/seed-enhanced.ts
 - [ ] Add bottom navigation for mobile
 - [ ] Test keyboard behavior on mobile
 - [ ] Optimize for iOS Safari and Chrome Android
+
+#### 7a. Sidebar Navigation
+- [ ] Restore sidebar menu in the app
+- [ ] Arrange navigation items under two main headings
+- [ ] Configure first heading **Workbench** with: Dashboard, Editor, Chapters, References, Mobile Tools
+- [ ] Configure second heading **World Builder** with: Character Outlines, Location Outlines, Timeline Builder, Event Builder
+- [ ] Ensure World Builder tools can push and save created items to the Workbench as references
 
 #### 8. Quick Draft Features
 - [ ] Implement "Push to Editor" functionality
@@ -210,6 +196,8 @@ npx ts-node prisma/seed-enhanced.ts
 - [ ] Add search within references
 - [ ] Add reference viewer
 - [ ] Implement series-wide references
+ - [ ] Connect upload button to backend so uploads work end-to-end
+ - [ ] Add drag-and-drop uploader for reference files
 
 #### 16. Style Guide Integration
 - [ ] Parse style guide documents
@@ -271,6 +259,16 @@ npx ts-node prisma/seed-enhanced.ts
 ---
 
 ### 🔄 Integration & Sync
+
+#### 22a. Project Cards Management
+- [ ] Add 3-dot menu icon to project cards (top left corner)
+- [ ] Implement project edit flow from 3-dot menu
+- [ ] Implement project delete flow from 3-dot menu
+
+#### 22b. Navigation URLs & Breadcrumbs
+- [ ] Switch to descriptive URLs for workbench routes (e.g. `/workbench/chapters`, `/workbench/editor`, `/workbench/references`)
+- [ ] Ensure World Builder routes also use descriptive paths (e.g. `/worldbuilder/characters`, `/worldbuilder/locations`, `/worldbuilder/timeline`, `/worldbuilder/events`)
+- [ ] Add breadcrumb navigation to sub-pages (Chapters, Editor, References, World Builder tools) to improve orientation
 
 #### 22. Google Drive Integration (Future)
 - [ ] Set up Google Cloud Project

@@ -72,6 +72,7 @@ model Project {
   status      String   @default("active") // active, archived
   seriesId    String?  // Optional: link to series
   bookNumber  Int?     // Book 1, 2, 3 in series
+  demoProjectKey String? // Identifier for auto-provisioned demo content
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   
@@ -94,6 +95,7 @@ model Project {
   ideas       Idea[]       // Project-specific ideas
   
   @@index([userId, status])
+  @@index([userId, demoProjectKey])
   @@index([seriesId])
 }
 
